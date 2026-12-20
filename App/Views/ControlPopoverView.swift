@@ -42,7 +42,8 @@ struct ControlPopoverView: View {
                     symbolName: "headphones",
                     title: "No Headphones Connected",
                     subtitle: "Turn on your paired Bose device and refresh.",
-                    actionTitle: "Refresh"
+                    actionTitle: "Refresh",
+                    onHideIcon: manager.dismissManualReveal
                 ) {
                     Task { await manager.refreshPairedDevices() }
                 }
@@ -182,6 +183,7 @@ private struct OptionsMenu: View {
     let device: HeadphoneDevice
     let savedDevices: [SavedDevice]
     @AppStorage("showBatteryInMenuBar") private var showBatteryInMenuBar = false
+    @AppStorage("hideWhenDisconnected") private var hideWhenDisconnected = true
 
     var body: some View {
         EllipsisMenu {
@@ -215,6 +217,7 @@ private struct OptionsMenu: View {
             }
 
             Section("App") {
+                Toggle("Hide When Disconnected", isOn: $hideWhenDisconnected)
                 Toggle("Show Battery in Menu Bar", isOn: $showBatteryInMenuBar)
                 Toggle("Launch at Login", isOn: Binding(
                     get: { SMAppService.mainApp.status == .enabled },
@@ -228,6 +231,11 @@ private struct OptionsMenu: View {
                 ))
                 Button("Reconnect") {
                     Task { await manager.connect(identity: device.identity) }
+                }
+                if hideWhenDisconnected && !manager.hasActiveConnection {
+                    Button("Hide Icon Now") {
+                        manager.dismissManualReveal()
+                    }
                 }
             }
 
@@ -308,7 +316,9 @@ private struct EmptyStateCard: View {
     let title: String
     let subtitle: String
     let actionTitle: String
+    var onHideIcon: (() -> Void)? = nil
     let action: () -> Void
+    @AppStorage("hideWhenDisconnected") private var hideWhenDisconnected = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -324,6 +334,11 @@ private struct EmptyStateCard: View {
                 }
                 Spacer(minLength: 4)
                 EllipsisMenu {
+                    Toggle("Hide When Disconnected", isOn: $hideWhenDisconnected)
+                    if hideWhenDisconnected, let onHideIcon {
+                        Button("Hide Icon Now", action: onHideIcon)
+                    }
+                    Divider()
                     Button("Quit") { NSApp.terminate(nil) }
                 }
             }

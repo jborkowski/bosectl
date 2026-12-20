@@ -29,6 +29,12 @@ public final class BoseManager {
     public private(set) var activeDevice: HeadphoneDevice?
     public private(set) var lastError: String?
     public private(set) var isBluetoothAccessDenied = false
+    public private(set) var hasActiveConnection = false
+    public private(set) var isRevealedByUser = false
+
+    public var shouldShowMenuBar: Bool {
+        hasActiveConnection || isBluetoothAccessDenied || isRevealedByUser || lastError != nil
+    }
 
     public var selectedDeviceID: String? {
         didSet { recomputeActiveDevice() }
@@ -59,6 +65,15 @@ public final class BoseManager {
     }
 
     public func clearError() {
+        lastError = nil
+    }
+
+    public func revealMenuBar() {
+        isRevealedByUser = true
+    }
+
+    public func dismissManualReveal() {
+        isRevealedByUser = false
         lastError = nil
     }
 
@@ -470,6 +485,7 @@ public final class BoseManager {
     }
 
     private func recomputeActiveDevice() {
+        hasActiveConnection = devices.contains { $0.phase.isReady || $0.phase.isConnecting }
         if let selectedDeviceID, let selected = device(for: selectedDeviceID) {
             activeDevice = selected
             return
@@ -493,6 +509,9 @@ public final class BoseManager {
         }
         device(for: id)?.phase = .disconnected
         recomputeActiveDevice()
+        if !hasActiveConnection {
+            isRevealedByUser = false
+        }
     }
 
     private func handleUnsolicitedFrame(_ frame: BmapFrame, for deviceID: String, sessionToken: UUID) {

@@ -93,6 +93,27 @@ struct BoseManagerTests {
         let manager = BoseManager(discovery: FailingDiscovery(), modelContainer: container)
         #expect(manager.fetchProfiles(for: .qc35).isEmpty)
     }
+
+    @Test("Menu bar visibility follows active connection and manual reveal")
+    @MainActor
+    func menuBarVisibilityState() async {
+        let manager = BoseManager(discovery: CountingDiscovery(), inMemoryStore: true)
+        #expect(manager.shouldShowMenuBar == false)
+
+        manager.revealMenuBar()
+        #expect(manager.shouldShowMenuBar == true)
+
+        manager.dismissManualReveal()
+        #expect(manager.shouldShowMenuBar == false)
+
+        await manager.connect(identity: identity, userInitiated: false)
+        #expect(manager.hasActiveConnection == true)
+        #expect(manager.shouldShowMenuBar == true)
+
+        await manager.disconnectAll()
+        #expect(manager.hasActiveConnection == false)
+        #expect(manager.shouldShowMenuBar == false)
+    }
 }
 
 private struct FailingDiscovery: BluetoothDiscovery {
