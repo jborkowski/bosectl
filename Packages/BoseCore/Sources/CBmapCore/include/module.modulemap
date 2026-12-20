@@ -1,0 +1,4 @@
+module CBmapCore {
+    umbrella header "bmap_core.h"
+    export *
+}

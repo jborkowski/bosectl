@@ -1,0 +1,5 @@
+// Signing defaults with optional untracked per-machine override.
+// Copy Config/Local.xcconfig.example -> Config/Local.xcconfig and set DEVELOPMENT_TEAM.
+#include? "Local.xcconfig"
+
+CODE_SIGN_STYLE = Automatic

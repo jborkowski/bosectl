@@ -1,0 +1,26 @@
+# OS & Editors
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+.idea/
+
+# Env
+.env
+.env.local
+*.log
+
+# Xcode & SwiftPM
+*.xcodeproj/
+*.xcworkspace/
+xcuserdata/
+DerivedData/
+.build/
+.swiftpm/
+build/
+dist/
+
+# Local Signing Overrides
+Config/Local.xcconfig
