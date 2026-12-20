@@ -25,6 +25,43 @@ bmap_status_t bmap_parse_battery(const uint8_t *payload, size_t len, uint8_t *ou
     if (len < 1u) {
         return BMAP_STATUS_TRUNCATED;
     }
+    /* Multi-cell earbuds (e.g. QC Ultra Earbuds 2) report 4-byte [level, _, _, component_id] records. */
+    if (len >= 8u && (len % 4u) == 0u) {
+        bool has_min_bud = false;
+        uint8_t min_bud = 0u;
+        bool has_first_valid = false;
+        uint8_t first_valid = 0u;
+
+        for (size_t i = 0u; i + 3u < len; i += 4u) {
+            uint8_t level = payload[i];
+            uint8_t comp = payload[i + 3u];
+            if (level > 100u) {
+                continue;
+            }
+            if (comp == 4u) {
+                *out_percent = level;
+                return BMAP_OK;
+            }
+            if (comp == 1u || comp == 2u) {
+                if (!has_min_bud || level < min_bud) {
+                    min_bud = level;
+                    has_min_bud = true;
+                }
+            } else if (!has_first_valid) {
+                first_valid = level;
+                has_first_valid = true;
+            }
+        }
+        if (has_min_bud) {
+            *out_percent = min_bud;
+            return BMAP_OK;
+        }
+        if (has_first_valid) {
+            *out_percent = first_valid;
+            return BMAP_OK;
+        }
+        return BMAP_STATUS_OUT_OF_RANGE;
+    }
     if (payload[0] > 100u) {
         return BMAP_STATUS_OUT_OF_RANGE;
     }

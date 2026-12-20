@@ -1,8 +1,9 @@
 import BoseCore
 import Foundation
+import SwiftData
 import Testing
 
-@Suite("BoseManager sessions & profiles")
+@Suite("BoseManager sessions & SwiftData profiles")
 struct BoseManagerTests {
     private let identity = DeviceIdentity(id: "68:f2:1f:0d:f5:11", model: .qcUltra2, bluetoothName: "QC Ultra", productID: 0x4082)
 
@@ -26,7 +27,7 @@ struct BoseManagerTests {
     @Test("Background connect failure resets phase to disconnected without setting lastError")
     @MainActor
     func backgroundConnectFailureIsSilent() async {
-        let manager = BoseManager(discovery: FailingDiscovery(), defaults: Self.isolatedDefaults())
+        let manager = BoseManager(discovery: FailingDiscovery(), inMemoryStore: true)
 
         await manager.connect(identity: identity, userInitiated: false)
         #expect(manager.device(for: identity.id)?.phase == .disconnected)
@@ -41,7 +42,7 @@ struct BoseManagerTests {
     @MainActor
     func backgroundConnectKeepsLiveSession() async {
         let discovery = CountingDiscovery()
-        let manager = BoseManager(discovery: discovery, defaults: Self.isolatedDefaults())
+        let manager = BoseManager(discovery: discovery, inMemoryStore: true)
 
         await manager.connect(identity: identity, userInitiated: false)
         #expect(manager.device(for: identity.id)?.phase == .ready)
@@ -52,26 +53,45 @@ struct BoseManagerTests {
         #expect(manager.device(for: identity.id)?.phase == .ready)
     }
 
-    @Test("Profiles persist across manager instances and filter by model")
+    @Test("Profiles persist in SwiftData across manager instances and filter by model")
     @MainActor
     func profilesPersist() {
-        let defaults = Self.isolatedDefaults()
-        let manager = BoseManager(discovery: FailingDiscovery(), defaults: defaults)
-        let custom = UserProfile(name: "Studio", deviceModel: .qcUltra2, eq: EQSettings(bass: 1, mid: 0, treble: 2))
-        manager.saveProfile(custom)
-        manager.deleteProfile(id: UserProfile.starterProfiles[0].id)
+        let container = BosePersistence.makeContainer(inMemory: true)
+        let manager = BoseManager(discovery: FailingDiscovery(), modelContainer: container)
+        let starter = manager.fetchProfiles(for: .qcUltra2)
+        #expect(starter.count == 4)
 
-        let reloaded = BoseManager(discovery: FailingDiscovery(), defaults: defaults)
-        #expect(reloaded.profiles.contains(custom))
-        #expect(!reloaded.profiles.contains { $0.id == UserProfile.starterProfiles[0].id })
-        #expect(reloaded.profiles(for: .qcUltra2).allSatisfy { $0.deviceModel == .qcUltra2 })
+        let custom = SavedProfile(name: "Studio", modelRaw: DeviceModel.qcUltra2.rawValue, sortOrder: 10, bass: 1, mid: 0, treble: 2)
+        container.mainContext.insert(custom)
+        try? container.mainContext.save()
+        manager.deleteProfile(starter[0])
+
+        let reloaded = BoseManager(discovery: FailingDiscovery(), modelContainer: container)
+        let allUltra = reloaded.fetchProfiles(for: .qcUltra2)
+        #expect(allUltra.contains { $0.profileID == custom.profileID })
+        #expect(!allUltra.contains { $0.profileID == starter[0].profileID })
+        #expect(allUltra.allSatisfy { $0.deviceModel == .qcUltra2 })
     }
 
-    private static func isolatedDefaults() -> UserDefaults {
-        let name = "bosectl-test-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: name)!
-        defaults.removePersistentDomain(forName: name)
-        return defaults
+    @Test("Capabilities gate sections, profiles, and EQ for QC 35")
+    @MainActor
+    func capabilitiesGateQC35() {
+        let ultraCaps = DeviceModel.qcUltra2.capabilities
+        #expect(ultraCaps.sections == [.profiles, .continuousNoiseControl, .equalizer])
+        #expect(ultraCaps.noiseAccessories == [.spatial, .windBlock])
+        #expect(ultraCaps.settingToggles == [.multipoint, .autoPause])
+
+        let qc35Caps = DeviceModel.qc35.capabilities
+        #expect(qc35Caps.sections == [.steppedNoiseControl])
+        #expect(qc35Caps.noiseAccessories.isEmpty)
+        #expect(qc35Caps.settingToggles.isEmpty)
+
+        let container = BosePersistence.makeContainer(inMemory: true)
+        container.mainContext.insert(SavedProfile(name: "Legacy QC35", modelRaw: DeviceModel.qc35.rawValue))
+        try? container.mainContext.save()
+
+        let manager = BoseManager(discovery: FailingDiscovery(), modelContainer: container)
+        #expect(manager.fetchProfiles(for: .qc35).isEmpty)
     }
 }
 

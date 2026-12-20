@@ -25,25 +25,3 @@ public enum ANRMode: UInt8, Codable, CaseIterable, Sendable, Identifiable {
         [.high, .low, .wind, .off]
     }
 }
-
-public struct QC35State: Codable, Equatable, Sendable {
-    public var anr: ANRMode
-    public var sidetone: SidetoneLevel
-    public var voicePromptsEnabled: Bool
-    public var voicePromptLanguageID: UInt8
-    public var actionButtonAction: UInt8?
-
-    public init(
-        anr: ANRMode = .high,
-        sidetone: SidetoneLevel = .off,
-        voicePromptsEnabled: Bool = true,
-        voicePromptLanguageID: UInt8 = 1,
-        actionButtonAction: UInt8? = nil
-    ) {
-        self.anr = anr
-        self.sidetone = sidetone
-        self.voicePromptsEnabled = voicePromptsEnabled
-        self.voicePromptLanguageID = voicePromptLanguageID
-        self.actionButtonAction = actionButtonAction
-    }
-}

@@ -69,13 +69,14 @@ static const bmap_device_spec_t SPEC_QC35 = {
 
     .anr                 = {1u, 6u, true},
 
-    .preset_count        = 3u,
+    .preset_count        = 0u,
     .editable_slot_first = 0u,
     .editable_slot_last  = 0u
 };
 
 bmap_device_kind_t bmap_lookup_product_id(uint16_t product_id) {
     switch (product_id) {
+        case 0x4062u: /* QC Ultra Earbuds (2nd Gen), edith */
         case 0x4082u: /* QC Ultra Headphones (2nd Gen), wolverine */
         case 0x4083u: /* QC Headphones (2nd Gen), same protocol layout */
             return BMAP_DEVICE_QC_ULTRA2;

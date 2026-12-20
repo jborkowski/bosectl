@@ -12,6 +12,9 @@ struct ToggleNoiseCancellationIntent: AppIntent {
         guard let device = manager.activeDevice, device.phase.isReady else {
             throw IntentError.noHeadphones
         }
+        guard device.capabilities.noiseControl else {
+            throw IntentError.unsupportedFeature
+        }
         await manager.setANCEnabled(!device.isANCEnabled, deviceID: device.id)
         return .result()
     }
@@ -33,11 +36,14 @@ struct ApplyProfileIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        guard let match = manager.profiles.first(where: { $0.id == profile.id }) else {
+        guard let match = manager.savedProfile(id: profile.id) else {
             throw IntentError.noProfile
         }
-        guard manager.activeDevice?.phase.isReady == true else {
+        guard let device = manager.activeDevice, device.phase.isReady else {
             throw IntentError.noHeadphones
+        }
+        guard device.capabilities.profiles && match.matches(device: device.identity) else {
+            throw IntentError.unsupportedFeature
         }
         await manager.applyProfile(match)
         return .result()
@@ -56,8 +62,9 @@ struct ProfileEntity: AppEntity {
         DisplayRepresentation(title: "\(name)", image: .init(systemName: symbolName))
     }
 
-    init(_ profile: UserProfile) {
-        id = profile.id
+    @MainActor
+    init(_ profile: SavedProfile) {
+        id = profile.profileID
         name = profile.name
         symbolName = profile.symbolName
     }
@@ -68,15 +75,17 @@ struct ProfileQuery: EntityQuery {
 
     @MainActor
     func entities(for identifiers: [UUID]) async throws -> [ProfileEntity] {
-        manager.profiles.filter { identifiers.contains($0.id) }.map(ProfileEntity.init)
+        manager.fetchProfiles()
+            .filter { identifiers.contains($0.profileID) }
+            .map { ProfileEntity($0) }
     }
 
     @MainActor
     func suggestedEntities() async throws -> [ProfileEntity] {
-        let model = manager.activeDevice?.model
-        return manager.profiles
-            .filter { model == nil || $0.deviceModel == model }
-            .map(ProfileEntity.init)
+        if let device = manager.activeDevice {
+            return manager.fetchProfiles(for: device.model).map { ProfileEntity($0) }
+        }
+        return manager.fetchProfiles().map { ProfileEntity($0) }
     }
 }
 
@@ -100,11 +109,13 @@ struct BoseShortcuts: AppShortcutsProvider {
 enum IntentError: Error, CustomLocalizedStringResourceConvertible {
     case noHeadphones
     case noProfile
+    case unsupportedFeature
 
     var localizedStringResource: LocalizedStringResource {
         switch self {
         case .noHeadphones: "No headphones connected."
         case .noProfile: "Profile not found."
+        case .unsupportedFeature: "Not supported by connected headphones."
         }
     }
 }

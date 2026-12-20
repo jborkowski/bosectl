@@ -15,6 +15,14 @@ public struct DeviceIdentity: Codable, Equatable, Sendable, Identifiable {
     public let productID: UInt16
     public var firmware: String?
 
+    public var symbolName: String {
+        productID == 0x4062 ? "earbuds" : "headphones"
+    }
+
+    public var capabilities: DeviceCapabilities {
+        model.capabilities
+    }
+
     public init(
         id: String,
         model: DeviceModel,
@@ -45,57 +53,6 @@ public enum ConnectionPhase: Codable, Equatable, Sendable {
         if case .connecting = self { return true }
         return false
     }
-
-    public var statusLabel: String {
-        switch self {
-        case .disconnected: "Disconnected"
-        case .connecting: "Connecting…"
-        case .ready: "Connected"
-        case .failed(let message): "Error: \(message)"
-        }
-    }
-}
-
-/// Statically capability-safe device state union.
-public enum DeviceCapabilitiesState: Codable, Equatable, Sendable {
-    case qcUltra2(QCUltra2State)
-    case qc35(QC35State)
-
-    public var model: DeviceModel {
-        switch self {
-        case .qcUltra2: .qcUltra2
-        case .qc35: .qc35
-        }
-    }
-
-    public var isANCEnabled: Bool {
-        switch self {
-        case .qcUltra2(let s): s.audioSettings.ancEnabled
-        case .qc35(let s): s.anr.isCancellingNoise
-        }
-    }
-
-    public var activeSummary: String {
-        switch self {
-        case .qcUltra2(let s):
-            if !s.audioSettings.ancEnabled {
-                return "Noise Control Off"
-            }
-            if s.audioSettings.cncLevel == 0 || s.audioSettings.cncLevel == 10 {
-                return s.activeModeName
-            }
-            return "\(s.activeModeName) · \(s.audioSettings.quietLevel)/10"
-        case .qc35(let s):
-            return s.anr == .off ? "Noise Control Off" : "ANC \(s.anr.displayName)"
-        }
-    }
-
-    public static func defaultState(for model: DeviceModel) -> DeviceCapabilitiesState {
-        switch model {
-        case .qcUltra2: .qcUltra2(QCUltra2State())
-        case .qc35: .qc35(QC35State())
-        }
-    }
 }
 
 /// Per-device runtime & cached state keyed by normalized Bluetooth MAC address.
@@ -104,7 +61,13 @@ public struct DeviceRecord: Codable, Equatable, Sendable, Identifiable {
     public var phase: ConnectionPhase
     public var batteryPercent: Int?
     public var lastUpdated: Date?
-    public var capabilities: DeviceCapabilitiesState
+    public var activeModeIndex: Int?
+    public var modes: [HardwareModeSlot]
+    public var audioSettings: AudioSettingsState
+    public var eq: EQSettings
+    public var multipoint: Bool
+    public var autoPause: Bool
+    public var anrMode: ANRMode
 
     public var id: String { identity.id }
 
@@ -113,22 +76,24 @@ public struct DeviceRecord: Codable, Equatable, Sendable, Identifiable {
         phase: ConnectionPhase = .disconnected,
         batteryPercent: Int? = nil,
         lastUpdated: Date? = nil,
-        capabilities: DeviceCapabilitiesState? = nil
+        activeModeIndex: Int? = nil,
+        modes: [HardwareModeSlot] = [],
+        audioSettings: AudioSettingsState = AudioSettingsState(),
+        eq: EQSettings = .flat,
+        multipoint: Bool = true,
+        autoPause: Bool = true,
+        anrMode: ANRMode = .high
     ) {
         self.identity = identity
         self.phase = phase
         self.batteryPercent = batteryPercent
         self.lastUpdated = lastUpdated
-        self.capabilities = capabilities ?? .defaultState(for: identity.model)
-    }
-
-    public var qcUltra2State: QCUltra2State? {
-        if case .qcUltra2(let s) = capabilities { return s }
-        return nil
-    }
-
-    public var qc35State: QC35State? {
-        if case .qc35(let s) = capabilities { return s }
-        return nil
+        self.activeModeIndex = activeModeIndex
+        self.modes = modes
+        self.audioSettings = audioSettings
+        self.eq = eq
+        self.multipoint = multipoint
+        self.autoPause = autoPause
+        self.anrMode = anrMode
     }
 }

@@ -23,10 +23,6 @@ public struct EQSettings: Codable, Equatable, Sendable {
         if v < 0 { return "−\(-v)" }
         return "0"
     }
-
-    public var summary: String {
-        "B \(Self.format(bass)) · M \(Self.format(mid)) · T \(Self.format(treble))"
-    }
 }
 
 public enum SpatialMode: UInt8, Codable, CaseIterable, Sendable, Identifiable {
@@ -86,11 +82,6 @@ public struct HardwareModeSlot: Codable, Equatable, Sendable, Identifiable {
 
     public var id: Int { index }
 
-    public var quietLevel: Int {
-        get { 10 - cncLevel }
-        set { cncLevel = min(max(10 - newValue, 0), 10) }
-    }
-
     public init(
         index: Int,
         name: String,
@@ -111,52 +102,6 @@ public struct HardwareModeSlot: Codable, Equatable, Sendable, Identifiable {
         self.ancEnabled = ancEnabled
         self.editable = editable
         self.configured = configured
-    }
-
-    public var isEmptyCustomSlot: Bool {
-        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return editable && (trimmed.isEmpty || trimmed == "none")
-    }
-}
-
-public struct QCUltra2State: Codable, Equatable, Sendable {
-    public var activeModeIndex: Int?
-    public var modes: [HardwareModeSlot]
-    public var audioSettings: AudioSettingsState
-    public var eq: EQSettings
-    public var sidetone: SidetoneLevel
-    public var multipoint: Bool
-    public var autoPause: Bool
-    public var autoAnswer: Bool
-    public var voicePromptsEnabled: Bool
-    public var voicePromptLanguageID: UInt8
-
-    public init(
-        activeModeIndex: Int? = nil,
-        modes: [HardwareModeSlot] = [],
-        audioSettings: AudioSettingsState = AudioSettingsState(),
-        eq: EQSettings = .flat,
-        sidetone: SidetoneLevel = .off,
-        multipoint: Bool = true,
-        autoPause: Bool = true,
-        autoAnswer: Bool = false,
-        voicePromptsEnabled: Bool = true,
-        voicePromptLanguageID: UInt8 = 1
-    ) {
-        self.activeModeIndex = activeModeIndex
-        self.modes = modes
-        self.audioSettings = audioSettings
-        self.eq = eq
-        self.sidetone = sidetone
-        self.multipoint = multipoint
-        self.autoPause = autoPause
-        self.autoAnswer = autoAnswer
-        self.voicePromptsEnabled = voicePromptsEnabled
-        self.voicePromptLanguageID = voicePromptLanguageID
-    }
-
-    public var activeModeName: String {
-        Self.modeName(index: activeModeIndex, modes: modes, ancEnabled: audioSettings.ancEnabled)
     }
 
     public static func modeName(index: Int?, modes: [HardwareModeSlot], ancEnabled: Bool) -> String {

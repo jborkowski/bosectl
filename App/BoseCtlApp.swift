@@ -1,5 +1,6 @@
 import AppIntents
 import BoseCore
+import SwiftData
 import SwiftUI
 
 @MainActor
@@ -24,6 +25,7 @@ struct BoseCtlApp: App {
     var body: some Scene {
         MenuBarExtra {
             ControlPopoverView(manager: appDelegate.manager)
+                .modelContainer(appDelegate.manager.modelContainer)
         } label: {
             MenuBarLabel(manager: appDelegate.manager)
         }
@@ -33,16 +35,18 @@ struct BoseCtlApp: App {
 
 private struct MenuBarLabel: View {
     let manager: BoseManager
+    @AppStorage("showBatteryInMenuBar") private var showBatteryInMenuBar = false
 
     var body: some View {
-        if manager.showBatteryInMenuBar,
+        let symbol = manager.activeDevice?.symbolName ?? "headphones"
+        if showBatteryInMenuBar,
            let device = manager.activeDevice,
            device.phase.isReady,
            let battery = device.batteryPercent {
-            Label("\(battery)%", systemImage: "headphones")
+            Label("\(battery)%", systemImage: symbol)
                 .labelStyle(.titleAndIcon)
         } else {
-            Image(systemName: "headphones")
+            Image(systemName: symbol)
         }
     }
 }

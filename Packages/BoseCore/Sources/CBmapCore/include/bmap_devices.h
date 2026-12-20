@@ -16,7 +16,8 @@ static inline bool bmap_is_bose_vendor_id(uint16_t vendor_id) {
     return vendor_id == BMAP_VENDOR_ID_BOSE_BT || vendor_id == BMAP_VENDOR_ID_BOSE_USB;
 }
 
-/* Strictly scoped to Bose QC Ultra Headphones 2 and Bose QC 35 / 35 II. */
+/* Strictly scoped to Bose QC Ultra Headphones 2 / QC 2nd Gen / QC Ultra Earbuds 2
+ * and Bose QC 35 / 35 II. */
 typedef enum bmap_device_kind {
     BMAP_DEVICE_UNKNOWN   = 0,
     BMAP_DEVICE_QC_ULTRA2 = 1,

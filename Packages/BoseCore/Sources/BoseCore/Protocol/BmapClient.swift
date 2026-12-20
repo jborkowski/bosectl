@@ -96,29 +96,27 @@ public actor BmapClient {
         if let firmware, !firmware.isEmpty { updatedIdentity.firmware = firmware }
         if let name, !name.isEmpty { updatedIdentity.bluetoothName = name }
 
-        let capabilities: DeviceCapabilitiesState
-        switch identity.model {
-        case .qcUltra2:
-            capabilities = .qcUltra2(
-                QCUltra2State(
-                    activeModeIndex: try? await fetchCurrentModeIndex(),
-                    modes: (try? await fetchAllModes()) ?? QCUltra2State.defaultPresetModes,
-                    audioSettings: (try? await fetchAudioSettings()) ?? AudioSettingsState(),
-                    eq: (try? await fetchEQ()) ?? .flat,
-                    multipoint: (try? await fetchMultipoint()) ?? true,
-                    autoPause: (try? await fetchAutoPause()) ?? true
-                )
-            )
-        case .qc35:
-            capabilities = .qc35(QC35State(anr: (try? await fetchANR()) ?? .high))
-        }
+        let caps = updatedIdentity.capabilities
+        let activeModeIndex = caps.modes ? (try? await fetchCurrentModeIndex()) : nil
+        let modes = caps.modes ? ((try? await fetchAllModes()) ?? HardwareModeSlot.defaultPresetModes) : []
+        let audioSettings = caps.cnc ? ((try? await fetchAudioSettings()) ?? AudioSettingsState()) : AudioSettingsState()
+        let eq = caps.eq ? ((try? await fetchEQ()) ?? .flat) : .flat
+        let multipoint = caps.multipoint ? ((try? await fetchMultipoint()) ?? true) : true
+        let autoPause = caps.autoPause ? ((try? await fetchAutoPause()) ?? true) : true
+        let anrMode = caps.anr ? ((try? await fetchANR()) ?? .high) : .high
 
         return DeviceRecord(
             identity: updatedIdentity,
             phase: .ready,
             batteryPercent: battery,
             lastUpdated: Date(),
-            capabilities: capabilities
+            activeModeIndex: activeModeIndex,
+            modes: modes,
+            audioSettings: audioSettings,
+            eq: eq,
+            multipoint: multipoint,
+            autoPause: autoPause,
+            anrMode: anrMode
         )
     }
 
@@ -206,19 +204,20 @@ public actor BmapClient {
         try await write(spec.anr, "anr", payload: BmapCodec.buildANR(mode))
     }
 
-    public func applyProfile(_ profile: UserProfile, previousEQ: EQSettings? = nil) async throws {
-        switch identity.model {
-        case .qcUltra2:
-            if profile.cncLevel != nil || profile.spatial != nil || profile.windBlock != nil || profile.ancEnabled != nil {
-                _ = try await setAudioSettings(profile.audioSettings)
-            }
-            if let eq = profile.eq {
-                try await setEQ(eq, previous: previousEQ)
-            }
-        case .qc35:
-            if let anr = profile.anr {
-                try await setANR(anr)
-            }
+    public func applyProfileSettings(
+        audio: AudioSettingsState?,
+        eq: EQSettings?,
+        previousEQ: EQSettings? = nil
+    ) async throws {
+        let caps = identity.capabilities
+        guard caps.profiles else {
+            throw BmapError.unsupportedFeature("profiles")
+        }
+        if caps.cnc, let audio {
+            _ = try await setAudioSettings(audio)
+        }
+        if caps.eq, let eq {
+            try await setEQ(eq, previous: previousEQ)
         }
     }
 

@@ -1,32 +1,51 @@
 import BoseCore
 import ServiceManagement
+import SwiftData
 import SwiftUI
+
+private enum PopoverRoute {
+    case bluetoothDenied
+    case empty
+    case device(HeadphoneDevice)
+}
 
 struct ControlPopoverView: View {
     let manager: BoseManager
+    @Query(sort: \SavedDevice.lastConnectedAt, order: .reverse) private var savedDevices: [SavedDevice]
+
+    private var route: PopoverRoute {
+        if let device = manager.activeDevice {
+            return .device(device)
+        }
+        return manager.isBluetoothAccessDenied ? .bluetoothDenied : .empty
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let device = manager.activeDevice {
-                DeviceHeader(manager: manager, device: device)
-
-                if device.phase.isReady {
-                    DeviceControlsSection(manager: manager, device: device)
-                } else if !device.phase.isConnecting {
-                    HStack {
-                        Spacer()
-                        Button("Connect") {
-                            Task { await manager.connect(identity: device.identity) }
-                        }
-                        .buttonStyle(.glassProminent)
-                        .controlSize(.small)
+            switch route {
+            case .device(let device):
+                DeviceHeader(manager: manager, device: device, savedDevices: savedDevices)
+                DeviceDeckView(manager: manager, device: device)
+            case .bluetoothDenied:
+                EmptyStateCard(
+                    symbolName: "hand.raised.fill",
+                    title: "Bluetooth Access Needed",
+                    subtitle: "Allow Bluetooth access in System Settings to connect.",
+                    actionTitle: "Open Settings"
+                ) {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth") {
+                        NSWorkspace.shared.open(url)
                     }
                 }
-            } else {
-                EmptyStateRow(
-                    isBluetoothAccessDenied: manager.isBluetoothAccessDenied,
-                    onRefresh: { Task { await manager.refreshPairedDevices() } }
-                )
+            case .empty:
+                EmptyStateCard(
+                    symbolName: "headphones",
+                    title: "No Headphones Connected",
+                    subtitle: "Turn on your paired Bose device and refresh.",
+                    actionTitle: "Refresh"
+                ) {
+                    Task { await manager.refreshPairedDevices() }
+                }
             }
 
             if let error = manager.lastError {
@@ -38,16 +57,84 @@ struct ControlPopoverView: View {
     }
 }
 
-private struct DeviceHeader: View {
+private struct DeviceDeckView: View {
     let manager: BoseManager
     let device: HeadphoneDevice
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            switch device.phase {
+            case .ready:
+                ForEach(device.capabilities.sections) { section in
+                    ControlSectionView(section: section, device: device, manager: manager)
+                }
+            case .connecting:
+                Card(title: "Status") {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text("Connecting to \(device.name)…")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            case .disconnected, .failed:
+                Card(title: "Status") {
+                    HStack {
+                        Text("Ready to connect")
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("Connect") {
+                            Task { await manager.connect(identity: device.identity) }
+                        }
+                        .buttonStyle(.glassProminent)
+                        .controlSize(.small)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct ControlSectionView: View {
+    let section: ControlSection
+    let device: HeadphoneDevice
+    let manager: BoseManager
+
+    var body: some View {
+        VStack(spacing: 0) {
+            switch section {
+            case .profiles:
+                ProfilesSectionView(device: device, manager: manager)
+            case .continuousNoiseControl:
+                NoiseControlCard(
+                    settings: device.audioSettings,
+                    accessories: device.capabilities.noiseAccessories
+                ) {
+                    manager.setAudioSettings($0, deviceID: device.id)
+                }
+            case .steppedNoiseControl:
+                SteppedNoiseControlCard(mode: device.anrMode) { mode in
+                    Task { await manager.setANR(mode, deviceID: device.id) }
+                }
+            case .equalizer:
+                EqualizerCard(eq: device.eq) {
+                    manager.setEQ($0, deviceID: device.id)
+                }
+            }
+        }
+    }
+}
+
+private struct DeviceHeader: View {
+    let manager: BoseManager
+    let device: HeadphoneDevice
+    let savedDevices: [SavedDevice]
+
+    var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "headphones")
-                .font(.system(size: 16, weight: .medium))
-                .frame(width: 32, height: 32)
-                .glassEffect(.regular, in: Circle())
+            GlassSymbolBadge(symbolName: device.symbolName)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(device.name)
@@ -68,7 +155,7 @@ private struct DeviceHeader: View {
                     .controlSize(.small)
             }
 
-            OptionsMenu(manager: manager, device: device)
+            OptionsMenu(manager: manager, device: device, savedDevices: savedDevices)
         }
     }
 }
@@ -93,19 +180,18 @@ private struct EllipsisMenu<Content: View>: View {
 private struct OptionsMenu: View {
     let manager: BoseManager
     let device: HeadphoneDevice
+    let savedDevices: [SavedDevice]
+    @AppStorage("showBatteryInMenuBar") private var showBatteryInMenuBar = false
 
     var body: some View {
         EllipsisMenu {
-            if manager.devices.count > 1 {
-                Section("Headphones") {
-                    ForEach(manager.devices) { item in
+            if savedDevices.count > 1 {
+                Section("Devices") {
+                    ForEach(savedDevices, id: \.mac) { item in
                         Button {
-                            manager.selectedDeviceID = item.id
-                            if !item.phase.isReady && !item.phase.isConnecting {
-                                Task { await manager.connect(identity: item.identity) }
-                            }
+                            manager.selectDevice(mac: item.mac)
                         } label: {
-                            if item.id == device.id {
+                            if item.mac == device.id {
                                 Label(item.name, systemImage: "checkmark")
                             } else {
                                 Text(item.name)
@@ -115,24 +201,21 @@ private struct OptionsMenu: View {
                 }
             }
 
-            if device.phase.isReady && device.model == .qcUltra2 {
+            if !device.activeSettingToggles.isEmpty {
                 Section("Headphones") {
-                    Toggle("Multipoint", isOn: Binding(
-                        get: { device.multipoint },
-                        set: { value in Task { await manager.setMultipoint(value, deviceID: device.id) } }
-                    ))
-                    Toggle("Auto Play/Pause", isOn: Binding(
-                        get: { device.autoPause },
-                        set: { value in Task { await manager.setAutoPause(value, deviceID: device.id) } }
-                    ))
+                    ForEach(device.activeSettingToggles) { toggle in
+                        Toggle(toggle.title, isOn: Binding(
+                            get: { device.toggleValue(toggle) },
+                            set: { value in
+                                Task { await manager.setSettingToggle(toggle, enabled: value, deviceID: device.id) }
+                            }
+                        ))
+                    }
                 }
             }
 
             Section("App") {
-                Toggle("Show Battery in Menu Bar", isOn: Binding(
-                    get: { manager.showBatteryInMenuBar },
-                    set: { manager.showBatteryInMenuBar = $0 }
-                ))
+                Toggle("Show Battery in Menu Bar", isOn: $showBatteryInMenuBar)
                 Toggle("Launch at Login", isOn: Binding(
                     get: { SMAppService.mainApp.status == .enabled },
                     set: { enabled in
@@ -188,55 +271,6 @@ private struct BatteryBadge: View {
     }
 }
 
-private struct DeviceControlsSection: View {
-    let manager: BoseManager
-    let device: HeadphoneDevice
-    @State private var renaming: UserProfile?
-    @State private var newName = ""
-
-    var body: some View {
-        ProfileChips(
-            device: device,
-            profiles: manager.profiles(for: device.model),
-            onApply: { profile in Task { await manager.applyProfile(profile) } },
-            onSaveCurrent: { profile in
-                guard let saved = manager.saveCurrentSettings(as: profile), profile == nil else { return }
-                newName = saved.name
-                renaming = saved
-            },
-            onRename: { profile in
-                newName = profile.name
-                renaming = profile
-            },
-            onDelete: { manager.deleteProfile(id: $0.id) }
-        )
-        .alert("Rename Profile", item: $renaming) { profile in
-            TextField("Name", text: $newName)
-            Button("Rename") {
-                var renamed = profile
-                let trimmed = newName.trimmingCharacters(in: .whitespaces)
-                renamed.name = trimmed.isEmpty ? profile.name : trimmed
-                manager.saveProfile(renamed)
-            }
-            Button("Cancel", role: .cancel) {}
-        }
-
-        switch device.model {
-        case .qcUltra2:
-            NoiseControlCard(settings: device.audioSettings) {
-                manager.setAudioSettings($0, deviceID: device.id)
-            }
-            EqualizerCard(eq: device.eq) {
-                manager.setEQ($0, deviceID: device.id)
-            }
-        case .qc35:
-            QC35NoiseCard(mode: device.anrMode) { mode in
-                Task { await manager.setANR(mode, deviceID: device.id) }
-            }
-        }
-    }
-}
-
 private struct ErrorBanner: View {
     let message: String
     let onDismiss: () -> Void
@@ -258,29 +292,52 @@ private struct ErrorBanner: View {
     }
 }
 
-private struct EmptyStateRow: View {
-    let isBluetoothAccessDenied: Bool
-    let onRefresh: () -> Void
+private struct GlassSymbolBadge: View {
+    let symbolName: String
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(isBluetoothAccessDenied ? "Bluetooth access needed" : "No headphones connected")
-                .font(.system(size: 12, weight: .semibold))
-            Spacer()
-            if isBluetoothAccessDenied {
-                Button("Open Settings") {
-                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Bluetooth") {
-                        NSWorkspace.shared.open(url)
-                    }
+        Image(systemName: symbolName)
+            .font(.system(size: 16, weight: .medium))
+            .frame(width: 32, height: 32)
+            .glassEffect(.regular, in: Circle())
+    }
+}
+
+private struct EmptyStateCard: View {
+    let symbolName: String
+    let title: String
+    let subtitle: String
+    let actionTitle: String
+    let action: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 10) {
+                GlassSymbolBadge(symbolName: symbolName)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .font(.system(size: 13, weight: .semibold))
+                    Text(subtitle)
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
                 }
-            } else {
-                Button("Refresh", action: onRefresh)
+                Spacer(minLength: 4)
+                EllipsisMenu {
+                    Button("Quit") { NSApp.terminate(nil) }
+                }
             }
-            EllipsisMenu {
-                Button("Quit") { NSApp.terminate(nil) }
+            HStack {
+                Spacer()
+                Button(actionTitle, action: action)
+                    .buttonStyle(.glass)
+                    .controlSize(.small)
             }
         }
-        .buttonStyle(.glass)
-        .controlSize(.small)
+        .padding(12)
+        .background {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(.quaternary.opacity(0.5))
+        }
     }
 }

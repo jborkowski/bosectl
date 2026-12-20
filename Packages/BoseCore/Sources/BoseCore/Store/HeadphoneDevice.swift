@@ -1,7 +1,7 @@
 import Foundation
 import Observation
 
-/// Granular `@Observable` state for one Bose headphone.
+/// Granular `@Observable` state for one Bose device.
 /// Flat `Equatable` stored properties keep SwiftUI invalidation scoped to the exact control that changed.
 @MainActor
 @Observable
@@ -21,28 +21,41 @@ public final class HeadphoneDevice: Identifiable {
 
     public nonisolated var id: String { identity.id }
     public var model: DeviceModel { identity.model }
+    public var capabilities: DeviceCapabilities { identity.capabilities }
+    public var symbolName: String { identity.symbolName }
+
+    public var activeSettingToggles: [DeviceSettingToggle] {
+        phase.isReady ? capabilities.settingToggles : []
+    }
+
+    public func toggleValue(_ toggle: DeviceSettingToggle) -> Bool {
+        switch toggle {
+        case .multipoint: multipoint
+        case .autoPause: autoPause
+        }
+    }
 
     public var isANCEnabled: Bool {
-        switch model {
-        case .qcUltra2: audioSettings.ancEnabled
-        case .qc35: anrMode.isCancellingNoise
-        }
+        if capabilities.cnc { return audioSettings.ancEnabled }
+        if capabilities.anr { return anrMode.isCancellingNoise }
+        return false
     }
 
     public var statusSummary: String {
         switch phase {
         case .ready:
-            switch model {
-            case .qcUltra2:
+            if capabilities.cnc {
                 guard audioSettings.ancEnabled else { return "Noise Control Off" }
-                let modeName = QCUltra2State.modeName(index: activeModeIndex, modes: modes, ancEnabled: true)
+                let modeName = HardwareModeSlot.modeName(index: activeModeIndex, modes: modes, ancEnabled: true)
                 if audioSettings.cncLevel == 0 || audioSettings.cncLevel == 10 {
                     return modeName
                 }
                 return "\(modeName) · \(audioSettings.quietLevel)/10"
-            case .qc35:
+            }
+            if capabilities.anr {
                 return anrMode == .off ? "Noise Control Off" : "ANC \(anrMode.displayName)"
             }
+            return "Connected"
         case .connecting:
             return "Connecting…"
         case .disconnected, .failed:
@@ -61,31 +74,26 @@ public final class HeadphoneDevice: Identifiable {
         firmware = record.identity.firmware
         phase = record.phase
         batteryPercent = record.batteryPercent
-        switch record.capabilities {
-        case .qcUltra2(let s):
-            activeModeIndex = s.activeModeIndex
-            modes = s.modes
-            audioSettings = s.audioSettings
-            eq = s.eq
-            multipoint = s.multipoint
-            autoPause = s.autoPause
-        case .qc35(let s):
-            anrMode = s.anr
+        if capabilities.modes {
+            activeModeIndex = record.activeModeIndex
+            modes = record.modes
         }
+        if capabilities.cnc { audioSettings = record.audioSettings }
+        if capabilities.eq { eq = record.eq }
+        if capabilities.multipoint { multipoint = record.multipoint }
+        if capabilities.autoPause { autoPause = record.autoPause }
+        if capabilities.anr { anrMode = record.anrMode }
     }
 
-    public func matches(profile: UserProfile) -> Bool {
+    public func matches(profile: SavedProfile) -> Bool {
         guard profile.matches(device: identity) else { return false }
-        switch model {
-        case .qcUltra2:
-            if let eq = profile.eq, self.eq != eq { return false }
-            if let cnc = profile.cncLevel, audioSettings.cncLevel != cnc { return false }
-            if let anc = profile.ancEnabled, audioSettings.ancEnabled != anc { return false }
-            if let wind = profile.windBlock, audioSettings.windBlock != wind { return false }
-            if let spatial = profile.spatial, audioSettings.spatial != spatial { return false }
-            return true
-        case .qc35:
-            return profile.anr == nil || anrMode == profile.anr
+        if capabilities.eq && eq != profile.eq { return false }
+        if capabilities.cnc {
+            if audioSettings.cncLevel != profile.cncLevel { return false }
+            if audioSettings.ancEnabled != profile.ancEnabled { return false }
+            if capabilities.windBlock && audioSettings.windBlock != profile.windBlock { return false }
+            if capabilities.spatial && audioSettings.spatial != profile.spatial { return false }
         }
+        return true
     }
 }

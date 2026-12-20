@@ -7,6 +7,7 @@ struct CBmapCoreTests {
     @Test("Product ID lookup accepts strictly QC Ultra 2 and QC 35 only")
     func productIDLookup() {
         // Supported
+        #expect(bmap_lookup_product_id(0x4062) == BMAP_DEVICE_QC_ULTRA2)
         #expect(bmap_lookup_product_id(0x4082) == BMAP_DEVICE_QC_ULTRA2)
         #expect(bmap_lookup_product_id(0x4083) == BMAP_DEVICE_QC_ULTRA2)
         #expect(bmap_lookup_product_id(0x400C) == BMAP_DEVICE_QC35)
@@ -16,7 +17,6 @@ struct CBmapCoreTests {
         #expect(bmap_lookup_product_id(0x4039) == BMAP_DEVICE_UNKNOWN) // QC45
         #expect(bmap_lookup_product_id(0x4075) == BMAP_DEVICE_UNKNOWN) // prince
         #expect(bmap_lookup_product_id(0x4024) == BMAP_DEVICE_UNKNOWN) // NC700
-        #expect(bmap_lookup_product_id(0x4062) == BMAP_DEVICE_UNKNOWN) // QC Ultra Earbuds 2
         #expect(bmap_lookup_product_id(0x402F) == BMAP_DEVICE_UNKNOWN) // QC Earbuds
         #expect(bmap_lookup_product_id(0x4068) == BMAP_DEVICE_UNKNOWN) // Ultra Open
         #expect(bmap_lookup_product_id(0x0000) == BMAP_DEVICE_UNKNOWN)
@@ -83,6 +83,25 @@ struct CBmapCoreTests {
         var pct: UInt8 = 0
         #expect(bmap_parse_battery(batteryBytes, batteryBytes.count, &pct) == BMAP_OK)
         #expect(pct == 80)
+
+        // Multi-cell earbuds (0x4062): aggregate component 4 preferred; falls back to lowest bud.
+        let earbudBattery: [UInt8] = [
+            0x5A, 0x00, 0x00, 0x01, // right 90%
+            0x46, 0x00, 0x00, 0x02, // left 70%
+            0x64, 0x00, 0x00, 0x03, // case 100%
+            0x48, 0x00, 0x00, 0x04, // aggregate 72%
+        ]
+        #expect(bmap_parse_battery(earbudBattery, earbudBattery.count, &pct) == BMAP_OK)
+        #expect(pct == 72)
+
+        let earbudFallback: [UInt8] = [
+            0xFF, 0x00, 0x00, 0x01, // right unavailable
+            0x3C, 0x00, 0x00, 0x02, // left 60%
+            0x50, 0x00, 0x00, 0x03, // case 80%
+            0xFF, 0x00, 0x00, 0x04, // aggregate unavailable
+        ]
+        #expect(bmap_parse_battery(earbudFallback, earbudFallback.count, &pct) == BMAP_OK)
+        #expect(pct == 60)
 
         // [0.5] = "8.2.20+g34cf029"
         let fwBytes = Array("8.2.20+g34cf029".utf8)
